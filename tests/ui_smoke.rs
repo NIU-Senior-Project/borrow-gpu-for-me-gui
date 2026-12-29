@@ -1,3 +1,9 @@
+use std::{
+    io::{BufRead as _, BufReader, Write as _},
+    net::TcpListener,
+    thread,
+};
+
 use bgfm_desktop::{
     api::ManagerClient,
     app::{DesktopApp, Page},
@@ -170,6 +176,91 @@ fn renders_verified_dev_shell_controls_and_rejects_invalid_lease_offline(cx: &mu
         });
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn dev_shell_submission_error_survives_followup_refresh(cx: &mut TestAppContext) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let worker = thread::spawn(move || {
+        let mut requests = Vec::new();
+        for _ in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+                request.push_str(&line);
+            }
+            let (status, body) = if request.starts_with("POST /v1/dev-shells ") {
+                (
+                    "409 Conflict",
+                    r#"{"error":{"code":"NO_DEV_SHELL","message":"no eligible dev-shell node","retryable":true}}"#,
+                )
+            } else if request.starts_with("GET /v1/nodes ") {
+                ("200 OK", r#"{"nodes":[]}"#)
+            } else if request.starts_with("GET /v1/jobs ") {
+                ("200 OK", r#"{"jobs":[]}"#)
+            } else {
+                (
+                    "500 Internal Server Error",
+                    r#"{"error":{"message":"unexpected request"}}"#,
+                )
+            };
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+            requests.push(request);
+        }
+        requests
+    });
+
+    let (window, view) = open_window(cx);
+    cx.update_window(window, |_, window, cx| {
+        view.update(cx, |app, cx| {
+            app.client = Some(
+                ManagerClient::new(&ClientConfig {
+                    version: 1,
+                    manager_url: format!("http://{address}"),
+                    token: "offline-fixture-token".into(),
+                })
+                .unwrap(),
+            );
+            app.navigate(Page::Submit, cx);
+            app.refresh_error = Some("stale read-only refresh failure".into());
+            app.inputs.image.update(cx, |input, cx| {
+                input.set_value("docker.io/library/alpine:3.22", window, cx);
+            });
+        });
+        window.render_frame(cx);
+        window.click("submit-dev-shell", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let app = view.read(cx);
+        assert!(
+            app.last_error.as_deref().is_some_and(
+                |error| error.contains("NO_DEV_SHELL") && error.contains("no eligible dev-shell node")
+            ),
+            "create error disappeared after refresh: {:?}",
+            app.last_error
+        );
+        assert!(app.connected);
+        assert!(app.refresh_error.is_none());
+        assert!(!app.submit_inflight);
+    });
+    let requests = worker.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[0].starts_with("POST /v1/dev-shells "));
+    assert!(requests[1].starts_with("GET /v1/nodes "));
+    assert!(requests[2].starts_with("GET /v1/jobs "));
 }
 
 #[gpui_kit::test]

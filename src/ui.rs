@@ -264,7 +264,7 @@ impl DesktopApp {
     }
 
     fn render_error(&self) -> impl IntoElement {
-        if let Some(error) = &self.last_error {
+        if let Some(error) = self.last_error.as_ref().or(self.refresh_error.as_ref()) {
             return div()
                 .flex()
                 .items_start()

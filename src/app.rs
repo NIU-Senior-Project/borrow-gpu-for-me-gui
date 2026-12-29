@@ -76,7 +76,9 @@ pub struct DesktopApp {
     pub download_inflight: bool,
     pub picking_file: bool,
     pub status: String,
+    // Submission/action errors must survive the subsequent GET-only refresh.
     pub last_error: Option<String>,
+    pub refresh_error: Option<String>,
     pub last_download: Option<DownloadReceipt>,
     last_submission: Option<(String, JobSpec, bool)>,
     connection_generation: u64,
@@ -178,6 +180,7 @@ impl DesktopApp {
                 "Sign in to connect to a GPU cluster".into()
             },
             last_error: startup_error,
+            refresh_error: None,
             last_download: None,
             last_submission: None,
             connection_generation: 0,
@@ -258,6 +261,7 @@ impl DesktopApp {
             last_error: Some(
                 startup_error.map_or(client_error.clone(), |error| format!("{error}\n{client_error}")),
             ),
+            refresh_error: None,
             last_download: None,
             last_submission: None,
             connection_generation: 0,
@@ -332,7 +336,7 @@ impl DesktopApp {
                         this.jobs = jobs;
                         this.connected = true;
                         this.last_sync = Some(SystemTime::now());
-                        this.last_error = None;
+                        this.refresh_error = None;
                         this.status = format!(
                             "{} online · {} visible job{}",
                             this.nodes.iter().filter(|node| node.online).count(),
@@ -348,7 +352,7 @@ impl DesktopApp {
                     }
                     Err(error) => {
                         this.connected = false;
-                        this.last_error = Some(error.to_string());
+                        this.refresh_error = Some(error.to_string());
                         this.status = "Manager unavailable · automatic read-only refresh continues".into();
                     }
                 }
@@ -1048,6 +1052,7 @@ impl DesktopApp {
         self.target_node_index = 0;
         self.connected = false;
         self.last_sync = None;
+        self.refresh_error = None;
         self.refreshing = false;
         self.submit_inflight = false;
         self.connecting = false;
