@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     config::ClientConfig,
-    model::{Artifact, JobRecord, JobSpec, LogChunk, NodeRecord, UsageRecord},
+    model::{Artifact, BillingRecord, JobRecord, JobSpec, LogChunk, NodeRecord, UsageRecord},
 };
 
 const MAX_JSON_BYTES: u64 = 16 * 1024 * 1024;
@@ -166,6 +166,44 @@ impl ManagerClient {
         let body = serde_json::to_vec(spec)
             .map_err(|error| ClientError::Validation(format!("Cannot encode job: {error}")))?;
         self.json_inner("POST", &["v1", "jobs"], Some(body), None, Some(idempotency_key))
+    }
+
+    pub fn create_dev_shell(&self, spec: &JobSpec, idempotency_key: &str) -> Result<JobRecord, ClientError> {
+        spec.validate().map_err(ClientError::Validation)?;
+        if !valid_idempotency_key(idempotency_key) {
+            return Err(ClientError::Validation(
+                "Invalid generated idempotency key".into(),
+            ));
+        }
+        let body = serde_json::to_vec(spec)
+            .map_err(|error| ClientError::Validation(format!("Cannot encode dev shell: {error}")))?;
+        self.json_inner(
+            "POST",
+            &["v1", "dev-shells"],
+            Some(body),
+            None,
+            Some(idempotency_key),
+        )
+    }
+
+    pub fn update_dev_lease(&self, job_id: &str, seconds: u64) -> Result<JobRecord, ClientError> {
+        if !(1..=86_400).contains(&seconds) {
+            return Err(ClientError::Validation(
+                "Lease seconds must be between 1 and 86400".into(),
+            ));
+        }
+        let body = serde_json::to_vec(&serde_json::json!({"seconds": seconds}))
+            .map_err(|error| ClientError::Validation(format!("Cannot encode lease: {error}")))?;
+        self.json(
+            "PATCH",
+            &["v1", "jobs", job_id, "dev-shell", "lease"],
+            Some(body),
+            None,
+        )
+    }
+
+    pub fn billing(&self, job_id: &str) -> Result<BillingRecord, ClientError> {
+        self.json("GET", &["v1", "jobs", job_id, "billing"], None, None)
     }
 
     pub fn cancel(&self, job_id: &str) -> Result<JobRecord, ClientError> {
@@ -446,7 +484,10 @@ mod tests {
 
     use super::*;
 
-    fn fixture(response: &'static str) -> (ManagerClient, mpsc::Receiver<String>, thread::JoinHandle<()>) {
+    fn fixture(
+        response: impl Into<String>,
+    ) -> (ManagerClient, mpsc::Receiver<String>, thread::JoinHandle<()>) {
+        let response = response.into();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let (headers_tx, headers_rx) = mpsc::channel();
@@ -575,6 +616,57 @@ mod tests {
                 .to_ascii_lowercase()
                 .contains("idempotency-key: gui-stable-idempotency-key\r\n")
         );
+    }
+
+    #[test]
+    fn dev_lease_and_billing_use_the_versioned_job_routes() {
+        let job_id = "job_0123456789abcdef0123456789abcdef";
+        let billing = BillingRecord {
+            job_id: job_id.into(),
+            status: crate::model::JobStatus::Running,
+            record_type: "live_estimate".into(),
+            currency: "USD".into(),
+            started_at_ms: 10_000,
+            billed_through_ms: 10_001,
+            billable_runtime_ms: 1,
+            unit_price_micros_per_hour: 1,
+            estimated_cost_micros: 1,
+            rounding: "ceil".into(),
+            milliseconds_per_hour: 3_600_000,
+            ..Default::default()
+        };
+        let body = serde_json::to_vec(&billing).unwrap();
+        let (client, headers, worker) = fixture(format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            String::from_utf8(body).unwrap()
+        ));
+        assert_eq!(client.billing(job_id).unwrap().estimated_cost_micros, 1);
+        assert!(
+            headers
+                .recv()
+                .unwrap()
+                .starts_with(&format!("GET /v1/jobs/{job_id}/billing HTTP/1.1\r\n"))
+        );
+        worker.join().unwrap();
+
+        let body =
+            br#"{"job_id":"job_0123456789abcdef0123456789abcdef","status":"RUNNING","dev_shell":true}"#;
+        let (client, headers, worker) = fixture(format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            String::from_utf8(body.to_vec()).unwrap()
+        ));
+        assert!(client.update_dev_lease(job_id, 90).unwrap().dev_shell);
+        assert!(
+            headers
+                .recv()
+                .unwrap()
+                .starts_with(&format!("PATCH /v1/jobs/{job_id}/dev-shell/lease HTTP/1.1\r\n"))
+        );
+        worker.join().unwrap();
+        assert!(client.update_dev_lease(job_id, 0).is_err());
+        assert!(client.update_dev_lease(job_id, 86_401).is_err());
     }
 
     #[test]

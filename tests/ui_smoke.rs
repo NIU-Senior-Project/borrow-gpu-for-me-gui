@@ -3,7 +3,7 @@ use bgfm_desktop::{
     app::{DesktopApp, Page},
     appearance::use_dark_theme,
     config::ClientConfig,
-    model::{GpuDevice, NodeRecord},
+    model::{BillingRecord, GpuDevice, JobRecord, JobStatus, NodeRecord},
 };
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Entity, TestAppContext, base::Root, px, size, test::TestWindowExt as _,
@@ -71,6 +71,7 @@ fn navigates_real_controls_and_targets_a_node(cx: &mut TestAppContext) {
         );
         window.click("target-node-node_test", cx);
         assert!(window.find("submit-job").bounds().size.width > px(0.));
+        assert!(window.find("submit-dev-shell").bounds().size.width > px(0.));
         assert_eq!(view.read(cx).page, Page::Submit);
         assert_eq!(view.read(cx).target_label(), "test-radeon");
 
@@ -78,6 +79,95 @@ fn navigates_real_controls_and_targets_a_node(cx: &mut TestAppContext) {
         assert_eq!(view.read(cx).page, Page::Settings);
         // The saved identity is never put into an editable input value.
         assert!(view.read(cx).inputs.token.read(cx).value().is_empty());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn renders_verified_dev_shell_controls_and_rejects_invalid_lease_offline(cx: &mut TestAppContext) {
+    let (window, view) = open_window(cx);
+    cx.update_window(window, |_, window, cx| {
+        let job_id = "job_0123456789abcdef0123456789abcdef".to_string();
+        view.update(cx, |app, cx| {
+            let job = JobRecord {
+                job_id: job_id.clone(),
+                owner_id: "alice".into(),
+                node_id: "node_test".into(),
+                status: JobStatus::Running,
+                dev_shell: true,
+                deadline_at_ms: 1_800_000_000_000,
+                lease_limit_at_ms: 1_800_000_100_000,
+                ..Default::default()
+            };
+            app.client = Some(connectless_client());
+            app.page = Page::Jobs;
+            app.jobs = vec![job.clone()];
+            app.selected_job = Some(job);
+            app.billing_job_id = job_id.clone();
+            app.billing = Some(BillingRecord {
+                job_id,
+                node_id: "node_test".into(),
+                status: JobStatus::Running,
+                dev_shell: true,
+                record_type: "live_estimate".into(),
+                currency: "USD".into(),
+                unit_price_micros_per_hour: 1_000_000,
+                billable_runtime_ms: 1_250,
+                estimated_cost_micros: 348,
+                started_at_ms: 10_000,
+                billed_through_ms: 11_250,
+                rounding: "ceil".into(),
+                milliseconds_per_hour: 3_600_000,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        window.render_frame(cx);
+        for id in ["dev-shell-open", "dev-shell-lease", "billing-refresh"] {
+            assert_eq!(window.find(id).role(), Some(gpui_kit::Role::Button));
+            assert!(window.find(id).bounds().size.width > px(0.));
+        }
+        view.update(cx, |app, cx| {
+            app.inputs.lease_seconds.update(cx, |input, cx| {
+                input.set_value("0", window, cx);
+            });
+        });
+        window.click("dev-shell-lease", cx);
+        let app = view.read(cx);
+        assert!(
+            app.last_error
+                .as_deref()
+                .is_some_and(|error| error.contains("between 1 and 86400"))
+        );
+        assert!(!app.lease_inflight);
+
+        view.update(cx, |app, cx| {
+            if let Some(job) = app.selected_job.as_mut() {
+                job.cancel_requested = true;
+            }
+            app.jobs[0].cancel_requested = true;
+            cx.notify();
+        });
+        window.render_frame(cx);
+        assert_eq!(window.find("dev-shell-open").role(), Some(gpui_kit::Role::Button));
+        view.update(cx, |app, cx| {
+            app.inputs.lease_seconds.update(cx, |input, cx| {
+                input.set_value("60", window, cx);
+            });
+            app.update_selected_lease(cx);
+            assert!(!app.lease_inflight);
+            assert!(
+                app.last_error
+                    .as_deref()
+                    .is_some_and(|error| error.contains("not being canceled"))
+            );
+            app.open_dev_shell_terminal(cx);
+            assert!(
+                app.last_error
+                    .as_deref()
+                    .is_some_and(|error| error.contains("not being canceled"))
+            );
+        });
     })
     .unwrap();
 }

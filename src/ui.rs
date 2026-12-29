@@ -609,7 +609,7 @@ impl DesktopApp {
                                             .danger()
                                             .outline()
                                             .icon(IconName::OctagonX)
-                                            .label("Cancel")
+                                            .label(if job.dev_shell { "End shell" } else { "Cancel" })
                                             .disabled(!self.selected_cancelable() || self.cancel_inflight)
                                             .loading(self.cancel_inflight)
                                             .on_click(cx.listener(|this, _, window, cx| {
@@ -654,6 +654,8 @@ impl DesktopApp {
                         )
                     }),
             )
+            .when(job.dev_shell, |this| this.child(self.render_dev_shell(job, cx)))
+            .child(self.render_billing(job, cx))
             .child(
                 base_panel()
                     .min_h(px(260.))
@@ -761,6 +763,155 @@ impl DesktopApp {
             )
     }
 
+    fn render_dev_shell(&self, job: &JobRecord, cx: &mut Context<Self>) -> Div {
+        let running = job.status == JobStatus::Running;
+        let control_available = running && !job.cancel_requested;
+        base_panel()
+            .p_4()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .child(section_heading("Dedicated dev shell", IconName::Terminal))
+                    .child(
+                        Button::new("dev-shell-open")
+                            .primary()
+                            .icon(IconName::Terminal)
+                            .label("Open / reconnect")
+                            .disabled(!control_available)
+                            .on_click(cx.listener(|this, _, _, cx| this.open_dev_shell_terminal(cx))),
+                    ),
+            )
+            .child(div().text_sm().text_color(color(MUTED)).child(
+                "Each launch creates a new short-lived Ed25519 key and one-time SSH grant. Reconnecting enters your existing container; it does not create another job.",
+            ))
+            .child(
+                div()
+                    .flex()
+                    .gap_6()
+                    .child(key_value("Authorized through", &format_timestamp(job.deadline_at_ms)))
+                    .child(key_value("Absolute lease limit", &format_timestamp(job.lease_limit_at_ms))),
+            )
+            .when(control_available, |this| {
+                this.child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap_3()
+                        .child(div().w(px(250.)).child(form_field(
+                            "Remaining authorization",
+                            "Seconds from the server's acknowledgement, capped by the absolute lease limit",
+                            Input::new(&self.inputs.lease_seconds),
+                        )))
+                        .child(
+                            Button::new("dev-shell-lease")
+                                .outline()
+                                .icon(IconName::Clock)
+                                .label("Set remaining lease")
+                                .disabled(self.lease_inflight)
+                                .loading(self.lease_inflight)
+                                .on_click(cx.listener(|this, _, _, cx| this.update_selected_lease(cx))),
+                        ),
+                )
+            })
+            .when(running && job.cancel_requested, |this| {
+                this.child(div().text_sm().text_color(color(MUTED)).child(
+                    "Cancellation is recorded and waiting for the terminal node response. New SSH grants and lease changes are unavailable.",
+                ))
+            })
+            .when(!running && !job.status.is_terminal(), |this| {
+                this.child(div().text_sm().text_color(color(MUTED)).child(
+                    "The Open / reconnect control becomes available after the container reaches RUNNING.",
+                ))
+            })
+    }
+
+    fn render_billing(&self, job: &JobRecord, cx: &mut Context<Self>) -> Div {
+        let billing = self
+            .billing
+            .as_ref()
+            .filter(|_| self.billing_job_id == job.job_id);
+        base_panel()
+            .p_4()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .child(section_heading("Usage & billing", IconName::ListTodo))
+                    .child(
+                        Button::new("billing-refresh")
+                            .outline()
+                            .icon(IconName::RefreshCw)
+                            .label("Refresh billing")
+                            .disabled(self.billing_loading)
+                            .loading(self.billing_loading)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.billing_job_id.clear();
+                                this.refresh_billing(cx);
+                            })),
+                    ),
+            )
+            .when_some(self.billing_error.as_ref(), |this, error| {
+                this.child(div().p_3().rounded_md().bg(color(0x321c29)).text_sm().text_color(color(RED)).child(error.clone()))
+            })
+            .when_some(billing, |this, billing| {
+                this.child(
+                    div()
+                        .flex()
+                        .gap_6()
+                        .items_start()
+                        .child(key_value("Record", &billing.record_type.replace('_', " ").to_uppercase()))
+                        .child(key_value("Billable time", &format!("{} ms", billing.billable_runtime_ms)))
+                        .child(key_value("Unit price snapshot", &format!("{} {} micro-units / hour", billing.unit_price_micros_per_hour, billing.currency)))
+                        .child(key_value("Amount", &format_micros(billing.estimated_cost_micros, &billing.currency))),
+                )
+                .child(
+                    div()
+                        .p_3()
+                        .rounded_md()
+                        .bg(color(BACKGROUND))
+                        .font_family(Theme::global(cx).mono_font_family.clone())
+                        .text_xs()
+                        .text_color(color(MUTED))
+                        .child("cost = ceil(billable_runtime_ms * unit_price_micros_per_hour / 3600000)"),
+                )
+                .child(div().text_xs().text_color(color(MUTED)).child(format!(
+                    "Started {} · billed through {} · locally rechecked integer arithmetic; live amounts are estimates until a terminal ledger exists.",
+                    format_timestamp(billing.started_at_ms),
+                    format_timestamp(billing.billed_through_ms),
+                )))
+                .when(billing.record_type == "terminal_provisional", |this| {
+                    this.child(div().p_3().rounded_md().bg(color(0x302a18)).text_sm().text_color(color(YELLOW)).child(
+                        "The job is terminal, but its durable ledger is still being reconciled. This verified provisional amount is not final; read-only refresh continues automatically.",
+                    ))
+                })
+                .when(!billing.lease_changes.is_empty(), |this| {
+                    this.child(div().text_xs().font_semibold().text_color(color(MUTED)).child("RECENT LEASE AUDIT"))
+                        .children(billing.lease_changes.iter().rev().take(8).map(|change| {
+                            div().text_xs().text_color(color(MUTED)).child(format!(
+                                "{} · {} · {} → {}",
+                                format_timestamp(change.changed_at_ms),
+                                change.action,
+                                format_timestamp(change.previous_deadline_at_ms),
+                                format_timestamp(change.new_deadline_at_ms),
+                            ))
+                        }))
+                })
+            })
+            .when(billing.is_none() && !self.billing_loading, |this| {
+                this.child(div().text_sm().text_color(color(MUTED)).child(
+                    "No verified billing response is loaded for this job.",
+                ))
+            })
+            .child(div().text_xs().text_color(color(MUTED)).child(
+                "Read only: price, runtime and ledger values come from the dispatch snapshot and Manager. Clients cannot modify them.",
+            ))
+    }
+
     fn render_submit(&self, cx: &mut Context<Self>) -> impl IntoElement {
         scroll_page("submit-scroll")
             .child(page_heading("Create a workload", "Submit a local UTF-8 script through the authenticated Manager API.", "NEW JOB"))
@@ -797,6 +948,10 @@ impl DesktopApp {
                     .child(Button::new("submit-job").primary().w_full().h(px(44.)).icon(IconName::Play).label("Submit job")
                         .disabled(self.submit_inflight).loading(self.submit_inflight)
                         .on_click(cx.listener(|this, _, _, cx| this.submit_job(cx))))
+                    .child(Button::new("submit-dev-shell").outline().w_full().h(px(44.)).icon(IconName::Terminal).label("Create dev shell")
+                        .disabled(self.submit_inflight).loading(self.submit_inflight)
+                        .on_click(cx.listener(|this, _, _, cx| this.submit_dev_shell(cx))))
+                    .child(div().text_xs().text_color(color(MUTED)).child("Dev shell creation ignores the local script and uses Runtime timeout as the initial lease. Open or reconnect it from Jobs after it reaches RUNNING."))
                     .child(div().text_xs().text_color(color(MUTED)).child("Trusted private-cluster workloads are not a sandbox for hostile native GPU code."))),
             )
     }
@@ -1134,7 +1289,14 @@ fn node_card(node: &NodeRecord, cx: &Context<DesktopApp>) -> impl IntoElement {
                         node.price_micros_per_hour, node.currency
                     ),
                 ))
-                .child(key_value("Heartbeat", &format_timestamp(node.last_heartbeat_ms))),
+                .child(key_value("Heartbeat", &format_timestamp(node.last_heartbeat_ms)))
+                .child(key_value(
+                    "Dev shell",
+                    &node.dev_shell.as_ref().map_or_else(
+                        || "Not advertised".into(),
+                        |shell| format!("SSH · up to {} s", shell.max_session_seconds),
+                    ),
+                )),
         )
         .children(devices.into_iter().map(gpu_card))
 }
@@ -1211,6 +1373,12 @@ fn format_runtime(milliseconds: i64) -> String {
     } else {
         format!("{:.1} s", milliseconds as f64 / 1000.0)
     }
+}
+
+fn format_micros(micros: i64, currency: &str) -> String {
+    let major = micros / 1_000_000;
+    let minor = micros.abs() % 1_000_000;
+    format!("{major}.{minor:06} {currency}")
 }
 
 impl Render for DesktopApp {

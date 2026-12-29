@@ -12,6 +12,14 @@ pub struct GpuDevice {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DevShellCapability {
+    pub ssh_host: String,
+    pub ssh_port: u16,
+    pub ssh_user: String,
+    pub max_session_seconds: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NodeRecord {
     pub node_id: String,
     #[serde(default)]
@@ -32,6 +40,8 @@ pub struct NodeRecord {
     pub online: bool,
     #[serde(default)]
     pub draining: bool,
+    #[serde(default)]
+    pub dev_shell: Option<DevShellCapability>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -158,6 +168,14 @@ impl JobSpec {
     }
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LeaseChange {
+    pub action: String,
+    pub changed_at_ms: i64,
+    pub previous_deadline_at_ms: i64,
+    pub new_deadline_at_ms: i64,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct JobRecord {
     pub job_id: String,
@@ -193,6 +211,42 @@ pub struct JobRecord {
     pub accepted_price_micros_per_hour: i64,
     #[serde(default = "default_currency")]
     pub currency: String,
+    #[serde(default)]
+    pub dev_shell: bool,
+    #[serde(default)]
+    pub node_revision: u64,
+    #[serde(default)]
+    pub grants_closed: bool,
+    #[serde(default)]
+    pub cancel_requested: bool,
+    #[serde(default)]
+    pub deadline_at_ms: i64,
+    #[serde(default)]
+    pub lease_limit_at_ms: i64,
+    #[serde(default)]
+    pub lease_changes: Vec<LeaseChange>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct BillingRecord {
+    pub job_id: String,
+    pub node_id: String,
+    pub status: JobStatus,
+    pub dev_shell: bool,
+    pub record_type: String,
+    pub currency: String,
+    pub unit_price_micros_per_hour: i64,
+    pub billable_runtime_ms: i64,
+    pub estimated_cost_micros: i64,
+    pub started_at_ms: i64,
+    pub billed_through_ms: i64,
+    pub finished_at_ms: i64,
+    pub deadline_at_ms: i64,
+    pub lease_limit_at_ms: i64,
+    pub lease_changes: Vec<LeaseChange>,
+    pub rounding: String,
+    pub milliseconds_per_hour: i64,
+    pub formula: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

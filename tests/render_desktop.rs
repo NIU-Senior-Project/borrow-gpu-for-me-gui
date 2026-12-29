@@ -11,7 +11,7 @@ use bgfm_desktop::{
     app::{DesktopApp, Page},
     appearance::use_dark_theme,
     config::ClientConfig,
-    model::{Artifact, GpuDevice, JobRecord, JobSpec, JobStatus, NodeRecord},
+    model::{Artifact, BillingRecord, GpuDevice, JobRecord, JobSpec, JobStatus, NodeRecord},
 };
 use gpui_kit::{
     AppContext as _, AssetSource, Bounds, HeadlessAppContext, Task, WindowBounds, WindowOptions,
@@ -54,7 +54,11 @@ fn display_job() -> JobRecord {
             ..JobSpec::default()
         },
         created_at_ms: 1_782_000_000_000,
+        started_at_ms: 1_782_000_001_000,
+        finished_at_ms: 1_782_000_002_042,
         runtime_ms: 1_042,
+        accepted_price_micros_per_hour: 1_000_000,
+        currency: "USD".into(),
         ..JobRecord::default()
     }
 }
@@ -121,6 +125,23 @@ fn main() {
             app.logs = "GPU kernel returned the expected validation marker.\nExecution finished.".into();
             app.log_cursor = app.logs.len() as u64;
             app.logs_terminal = true;
+            app.billing_job_id = job.job_id.clone();
+            app.billing = Some(BillingRecord {
+                job_id: job.job_id.clone(),
+                node_id: job.node_id.clone(),
+                status: JobStatus::Succeeded,
+                record_type: "terminal_ledger".into(),
+                currency: "USD".into(),
+                unit_price_micros_per_hour: 1_000_000,
+                billable_runtime_ms: 1_042,
+                estimated_cost_micros: 1,
+                started_at_ms: job.started_at_ms,
+                billed_through_ms: job.finished_at_ms,
+                finished_at_ms: job.finished_at_ms,
+                rounding: "ceil".into(),
+                milliseconds_per_hour: 3_600_000,
+                ..Default::default()
+            });
             app.artifacts_job_id = job.job_id;
             app.artifacts = vec![
                 Artifact {

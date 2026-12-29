@@ -25,6 +25,26 @@ fn existing_job_logs_and_artifacts_pass_end_to_end() {
         job.status.is_terminal(),
         "choose a terminal job for incremental log acceptance"
     );
+    let billing = client.billing(&job_id).expect("read the billing projection");
+    assert_eq!(billing.job_id, job_id);
+    assert_eq!(billing.milliseconds_per_hour, 3_600_000);
+    assert_eq!(billing.rounding, "ceil");
+    let numerator = i128::from(billing.billable_runtime_ms) * i128::from(billing.unit_price_micros_per_hour);
+    let expected_cost = (numerator + 3_599_999) / 3_600_000;
+    assert_eq!(i128::from(billing.estimated_cost_micros), expected_cost);
+    if billing.started_at_ms > 0 {
+        assert_eq!(billing.record_type, "terminal_ledger");
+        assert_eq!(billing.billed_through_ms, billing.finished_at_ms);
+        assert!(billing.billable_runtime_ms >= 0);
+        assert!(
+            billing.billable_runtime_ms <= billing.finished_at_ms - billing.started_at_ms,
+            "monotonic workload runtime precedes or matches terminal wall time"
+        );
+    } else {
+        assert_eq!(billing.record_type, "not_started");
+        assert_eq!(billing.billable_runtime_ms, 0);
+        assert_eq!(billing.estimated_cost_micros, 0);
+    }
 
     let mut cursor = 0;
     let mut logs = String::new();
