@@ -9,16 +9,13 @@ use std::sync::Arc;
 use bgfm_desktop::{
     api::ManagerClient,
     app::{DesktopApp, Page},
+    appearance::use_dark_theme,
     config::ClientConfig,
     model::{Artifact, GpuDevice, JobRecord, JobSpec, JobStatus, NodeRecord},
 };
 use gpui_kit::{
     AppContext as _, AssetSource, Bounds, HeadlessAppContext, Task, WindowBounds, WindowOptions,
-    assets::AllAssets,
-    base::Root,
-    component::{Theme, ThemeMode},
-    px, size,
-    test::TestWindowExt as _,
+    assets::AllAssets, base::Root, px, size, test::TestWindowExt as _,
 };
 
 fn ready<T: 'static>(task: Task<T>) -> T {
@@ -70,7 +67,7 @@ fn main() {
     );
     cx.update(|cx| {
         gpui_kit::init(cx);
-        Theme::change(ThemeMode::Dark, None, cx);
+        use_dark_theme(cx);
     });
     let opening = cx.update(|cx| {
         gpui_kit::open_window(

@@ -1,6 +1,7 @@
 use bgfm_desktop::{
     api::ManagerClient,
     app::{DesktopApp, Page},
+    appearance::use_dark_theme,
     config::ClientConfig,
     model::{GpuDevice, NodeRecord},
 };
@@ -9,7 +10,10 @@ use gpui_kit::{
 };
 
 fn open_window(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<DesktopApp>) {
-    cx.update(gpui_kit::init);
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        use_dark_theme(cx);
+    });
     let mut content = None;
     let window = cx.open_window(
         size(px(1440.), px(920.)),

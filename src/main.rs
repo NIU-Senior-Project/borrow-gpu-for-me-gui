@@ -1,8 +1,6 @@
-use bgfm_desktop::{app::DesktopApp, config::ClientConfig};
+use bgfm_desktop::{app::DesktopApp, appearance::use_dark_theme, config::ClientConfig};
 use gpui_kit::{
-    AppContext as _, Bounds, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions,
-    component::{Theme, ThemeMode},
-    px, size,
+    AppContext as _, Bounds, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
 
 fn main() {
@@ -20,6 +18,7 @@ fn main() {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            use_dark_theme(cx);
             let bounds = Bounds::centered(None, size(px(1440.), px(920.)), cx);
             gpui_kit::open_window(
                 WindowOptions {
@@ -31,10 +30,7 @@ fn main() {
                     ..Default::default()
                 },
                 cx,
-                move |window, cx| {
-                    Theme::change(ThemeMode::Dark, Some(window), cx);
-                    cx.new(|cx| DesktopApp::new(loaded, window, cx))
-                },
+                move |window, cx| cx.new(|cx| DesktopApp::new(loaded, window, cx)),
             )
             .detach_and_log_err(cx);
         });

@@ -124,6 +124,7 @@ It loads the normal CLI-compatible configuration, locates an existing terminal j
 
 ```text
 src/main.rs       Asset registration, dark theme, and native window startup
+src/appearance.rs Shared dark theme and installed Linux font selection
 src/app.rs        UI state, background work, polling, and explicit mutations
 src/ui.rs         Dashboard, node/job views, settings, logs, and artifacts
 src/api.rs        One-request Manager transport and verified transfer I/O
