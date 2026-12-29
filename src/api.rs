@@ -508,11 +508,23 @@ mod tests {
         let address = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
         let worker = thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_millis(250);
+            let started = Instant::now();
+            let mut first_request_at = None;
             let mut requests = Vec::new();
-            while Instant::now() < deadline {
+            loop {
+                let now = Instant::now();
+                if first_request_at
+                    .is_some_and(|first| now.duration_since(first) >= Duration::from_millis(250))
+                {
+                    break;
+                }
+                assert!(
+                    first_request_at.is_some() || now.duration_since(started) < Duration::from_secs(10),
+                    "client did not make its first request"
+                );
                 match listener.accept() {
                     Ok((stream, _)) => {
+                        first_request_at.get_or_insert_with(Instant::now);
                         let mut reader = BufReader::new(stream);
                         let mut request = String::new();
                         loop {

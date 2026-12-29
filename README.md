@@ -25,7 +25,7 @@ Device enumeration in the desktop is informational. It is **not** presented as a
 - An existing **user bearer token** issued through the core system's supported login process.
 - On Linux, the native libraries required by GPUI. CI installs ALSA, Fontconfig, Wayland, X11/XCB, XKB, and Mesa Vulkan development/runtime packages; see [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for the exact list.
 
-The desktop does not create Manager or Node credentials, bootstrap a cluster, edit server configuration, or manage deployment.
+The desktop does not create Manager or Node credentials, bootstrap a cluster, edit server configuration, or manage deployment. Logging omits only the exact, deliberately nonexistent family used by `gpui-kit` 1.2.0's startup font comparison. Genuine font-load warnings—including an application accidentally requesting generic `monospace`—remain enabled.
 
 ## Build and run
 
@@ -129,6 +129,7 @@ src/app.rs        UI state, background work, polling, and explicit mutations
 src/ui.rs         Dashboard, node/job views, settings, logs, and artifacts
 src/api.rs        One-request Manager transport and verified transfer I/O
 src/config.rs     CLI-compatible XDG configuration and private atomic writes
+src/diagnostics.rs Env-controlled logging with one exact upstream-probe filter
 src/model.rs      Shared API models and pre-dispatch validation
 tests/            GPUI interactions, real offscreen rendering, and opt-in live GETs
 ```

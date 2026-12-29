@@ -6,7 +6,7 @@ use gpui_kit::{
     assets::IconName,
     base::{Selectable as _, StyledExt as _},
     component::{
-        Disableable as _,
+        Disableable as _, Theme,
         button::{Button, ButtonVariants as _},
         input::{Input, InputContentType},
     },
@@ -690,7 +690,7 @@ impl DesktopApp {
                             .border_1()
                             .border_color(color(BORDER))
                             .p_4()
-                            .font_family("monospace")
+                            .font_family(Theme::global(cx).mono_font_family.clone())
                             .text_sm()
                             .text_color(color(0xc4d4e3))
                             .child(logs),
@@ -821,7 +821,7 @@ impl DesktopApp {
                 .child(base_panel().w(px(330.)).flex_shrink_0().p_5().gap_4()
                     .child(section_heading("Managed dotfile", IconName::FolderLock))
                     .child(div().text_xs().text_color(color(MUTED)).child("ACTIVE CONFIGURATION"))
-                    .child(div().p_3().rounded_md().bg(color(BACKGROUND)).font_family("monospace").text_sm().child(self.config_display_path.clone()))
+                    .child(div().p_3().rounded_md().bg(color(BACKGROUND)).font_family(Theme::global(cx).mono_font_family.clone()).text_sm().child(self.config_display_path.clone()))
                     .child(key_value("Schema", "version 1"))
                     .child(key_value("Saved identity", if self.config.token.is_empty() { "Not configured" } else { "Configured · hidden" }))
                     .child(div().h(px(1.)).bg(color(BORDER)))

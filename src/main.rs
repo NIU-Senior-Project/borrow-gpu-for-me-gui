@@ -1,4 +1,4 @@
-use bgfm_desktop::{app::DesktopApp, appearance::use_dark_theme, config::ClientConfig};
+use bgfm_desktop::{app::DesktopApp, appearance::use_dark_theme, config::ClientConfig, diagnostics};
 use gpui_kit::{
     AppContext as _, Bounds, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
@@ -6,10 +6,7 @@ use gpui_kit::{
 fn main() {
     // Avoid printing configuration or HTTP details on unusual errors: secrets
     // are never part of application diagnostics or persisted UI messages.
-    pretty_env_logger::formatted_builder()
-        .filter_level(log::LevelFilter::Warn)
-        .parse_default_env()
-        .init();
+    diagnostics::init();
 
     // Load the managed CLI-compatible dotfile once before starting the event
     // loop. Every later network or transfer runs off the UI thread.
